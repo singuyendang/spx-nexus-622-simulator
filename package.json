@@ -4,7 +4,11 @@
   "description": "SPX FLOW GS Nexus Pilot Plant 622 (Project 5853-DK) - 2D SCADA & 3D Digital Twin simulator",
   "private": true,
   "scripts": {
+    "build": "node scripts/prepare-vendor.mjs",
     "start": "node server.js"
+  },
+  "dependencies": {
+    "three": "0.187.0"
   },
   "license": "MIT"
 }
