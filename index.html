@@ -1,0 +1,314 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SPX FLOW Nexus Pilot Plant 622 — Mô phỏng 2D & 3D (5853-DK)</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "./vendor/three/build/three.module.js",
+        "three/addons/": "./vendor/three/examples/jsm/"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP INDUSTRIAL SCADA HEADER -->
+    <header class="top-bar">
+      <div class="brand">
+        <div class="brand-logo">SPX<span>FLOW</span></div>
+        <div class="brand-info">
+          <h1>GS Nexus Pilot Plant 622 — Digital Twin 2D & 3D</h1>
+          <p>Dự án 5853-DK • Cai Lan Oils & Fats • Bồn trộn 2×50L → HPP 10-35 → Cooling–Mixing–Cooling–Mixing → Đồng hóa → Resting Tube / Ống trắng</p>
+        </div>
+      </div>
+
+      <div class="top-controls">
+        <div class="view-switcher" role="tablist" aria-label="Chế độ hiển thị">
+          <button class="view-btn active" data-view="split" title="Xem song song 2D P&ID và 3D">2D + 3D</button>
+          <button class="view-btn" data-view="2d" title="Sơ đồ SCADA P&ID 2D toàn màn hình">2D SCADA</button>
+          <button class="view-btn" data-view="3d" title="Mô hình 3D tương tác toàn màn hình">3D Digital Twin</button>
+        </div>
+
+        <button id="btnPlayPause" class="action-btn">⏸ Tạm dừng</button>
+        <button id="btnSopModal" class="action-btn accent">📘 Tài liệu & SOP</button>
+        <button id="btnEStop" class="estop-btn" title="Nút dừng khẩn cấp (Emergency Stop)">🛑 E-STOP</button>
+      </div>
+    </header>
+
+    <!-- ALARM / INTERLOCK BANNER -->
+    <div id="alarmBar" class="alarm-bar ok">
+      <span class="alarm-dot"></span>
+      <span id="alarmText">HỆ THỐNG HOẠT ĐỘNG ỔN ĐỊNH — Tất cả khóa liên động SCADA (Áp suất, Dòng mô-tơ, CO₂, Nhiệt độ) bình thường.</span>
+      <span id="simClock" class="sim-clock">00:00</span>
+    </div>
+
+    <!-- RECIPE / PRODUCT PRESET RIBBON -->
+    <section class="recipe-bar">
+      <span class="recipe-label">Chọn chế độ / Loại sản phẩm:</span>
+      <div id="recipeButtons" class="recipe-buttons"></div>
+    </section>
+
+    <!-- MAIN WORKSPACE -->
+    <main class="workspace">
+      <!-- LEFT / CENTER: 2D & 3D VIEWPORTS + LIVE TREND -->
+      <section class="stage-column">
+        <div id="viewportGrid" class="viewport-grid mode-split">
+          <!-- 2D P&ID SCADA VIEWPORT -->
+          <div id="pane2d" class="viewport-card">
+            <div class="vp-header">
+              <div class="vp-title">
+                <span class="tag-pill cyan">2D P&ID SCADA</span>
+                <span>Mặt cắt quy trình thời gian thực (Phải → Trái)</span>
+              </div>
+              <div class="vp-tools">
+                <span class="hint">Click thiết bị để xem thông số</span>
+              </div>
+            </div>
+            <div class="vp-body">
+              <canvas id="canvas2d"></canvas>
+            </div>
+          </div>
+
+          <!-- 3D DIGITAL TWIN VIEWPORT -->
+          <div id="pane3d" class="viewport-card">
+            <div class="vp-header">
+              <div class="vp-title">
+                <span class="tag-pill green">3D DIGITAL TWIN</span>
+                <span>Mô hình phòng Pilot thực tế</span>
+              </div>
+              <div class="vp-tools">
+                <button id="btnXray" class="mini-btn" title="Bật/tắt chế độ nhìn xuyên vỏ ống để xem dao cạo, trục ghim & máy nén CO2">🔍 X-Ray Cutaway</button>
+                <select id="camPreset" class="mini-select" aria-label="Góc nhìn camera 3D">
+                  <option value="overview">Góc nhìn: Toàn cảnh (Giống ảnh)</option>
+                  <option value="prep">Cận cảnh: Bồn trộn & HPP</option>
+                  <option value="nexus">Cận cảnh: 4 Ống Nexus 622</option>
+                  <option value="outlet">Cận cảnh: Đồng hóa & Resting Tube</option>
+                  <option value="co2">Mặt sau: Hệ lạnh CO₂ 12kW</option>
+                </select>
+              </div>
+            </div>
+            <div class="vp-body" id="container3d">
+              <div id="webglFallback" class="webgl-fallback hidden"></div>
+            </div>
+          </div>
+        </div>
+
+        <!-- BOTTOM KPI + LIVE SCADA TREND STRIP -->
+        <div class="bottom-strip">
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Lưu lượng HPP (P-3-10/35)</div>
+              <div class="kpi-val" id="kpiFlow">110 <span>L/h</span></div>
+              <div class="kpi-sub" id="kpiFeedP">Áp hút TopLobe: 2.5 bar</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Áp suất HPP (PI 400)</div>
+              <div class="kpi-val" id="kpiPress">24.0 <span>bar</span></div>
+              <div class="kpi-sub">Ngưỡng: 85 / 95 / 105 / 120 bar</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Nhiệt độ thành phẩm ra</div>
+              <div class="kpi-val" id="kpiTempOut">10.9 <span>°C</span></div>
+              <div class="kpi-sub" id="kpiTempPath">43° → 16° → 19° → 9° → 11°C</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Chất béo rắn (SFC) & β'</div>
+              <div class="kpi-val" id="kpiSfc">24.5 <span>%</span></div>
+              <div class="kpi-sub" id="kpiTexture">Mịn mượt, dễ phết</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Thu hồi nhiệt CO₂ (W2)</div>
+              <div class="kpi-val" id="kpiHeatRec">3.4 <span>kW</span></div>
+              <div class="kpi-sub" id="kpiCo2Info">Bitzer R744 • 48 Hz</div>
+            </div>
+          </div>
+
+          <div class="trend-card">
+            <div class="trend-header">
+              <span>Biểu đồ SCADA Trend (Nhiệt độ các giai đoạn & Áp suất HPP)</span>
+              <div class="trend-legend">
+                <i style="background:#f59e0b"></i>In
+                <i style="background:#38bdf8"></i>SSHE1
+                <i style="background:#c084fc"></i>PRM1
+                <i style="background:#22d3ee"></i>SSHE2
+                <i style="background:#4ade80"></i>Out
+                <i style="background:#ef4444"></i>Áp(bar)
+              </div>
+            </div>
+            <canvas id="trendCanvas"></canvas>
+          </div>
+        </div>
+      </section>
+
+      <!-- RIGHT: INTERACTIVE SCADA OPERATOR CONTROL PANEL -->
+      <aside class="control-panel">
+        <div class="panel-tabs">
+          <button class="ptab active" data-ptab="controls">🎛 Điều khiển</button>
+          <button class="ptab" data-ptab="inspector">🔎 Thiết bị</button>
+          <button class="ptab" data-ptab="guide">📋 Mẹo công thức</button>
+        </div>
+
+        <!-- TAB 1: LIVE OPERATOR CONTROLS -->
+        <div id="ptab-controls" class="ptab-content active">
+          <!-- Outlet Route Switch -->
+          <div class="ctrl-group highlight-group">
+            <div class="ctrl-title">Van chuyển hướng đầu ra (Kieselmann V001)</div>
+            <div class="route-toggle">
+              <button id="btnRouteBypass" class="route-btn active">⚪ Ống màu trắng (Bypass)</button>
+              <button id="btnRouteResting" class="route-btn">🟨 Resting Tube 8.5L</button>
+            </div>
+          </div>
+
+          <!-- Subsystem Master Switches -->
+          <div class="ctrl-group">
+            <div class="ctrl-title">Công tắc cụm thiết bị chính</div>
+            <div class="toggle-grid">
+              <label class="switch-chip"><input type="checkbox" id="chkFeedPump" checked /><span>Bơm cấp A03</span></label>
+              <label class="switch-chip"><input type="checkbox" id="chkHpp" checked /><span>Bơm HPP</span></label>
+              <label class="switch-chip"><input type="checkbox" id="chkCo2" checked /><span>Máy nén CO₂</span></label>
+              <label class="switch-chip"><input type="checkbox" id="chkWater" checked /><span>Nước ấm A01-03</span></label>
+              <label class="switch-chip"><input type="checkbox" id="chkSshe1Cool" checked /><span>Lạnh SSHE 1</span></label>
+              <label class="switch-chip"><input type="checkbox" id="chkSshe2Cool" checked /><span>Lạnh SSHE 2</span></label>
+            </div>
+            <div class="hotgas-row">
+              <button id="btnHotGas1" class="mini-btn warn">🔥 Hot Gas SSHE 1</button>
+              <button id="btnHotGas2" class="mini-btn warn">🔥 Hot Gas SSHE 2</button>
+            </div>
+          </div>
+
+          <!-- Feed & HPP & N2 -->
+          <div class="ctrl-group">
+            <div class="ctrl-title">1. Bồn trộn, HPP & Khí Nitơ (N₂)</div>
+            <div class="slider-row">
+              <div class="sl-head"><span>Nhiệt độ nhũ tương vào</span><b id="valEmulsionTemp">43 °C</b></div>
+              <input type="range" id="slEmulsionTemp" min="32" max="96" step="1" value="43" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>Lưu lượng HPP (25–260 L/h)</span><b id="valHppFlow">110 L/h</b></div>
+              <input type="range" id="slHppFlow" min="25" max="260" step="5" value="110" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head">
+                <label class="inline-chk"><input type="checkbox" id="chkN2" /> Châm khí N₂ (Bronkhorst)</label>
+                <b id="valN2Pct">0 %</b>
+              </div>
+              <input type="range" id="slN2Pct" min="0" max="20" step="1" value="0" />
+            </div>
+          </div>
+
+          <!-- Nexus 622: Cooling - Mixing - Cooling - Mixing -->
+          <div class="ctrl-group">
+            <div class="ctrl-title">2. Nexus 622 (Cooling – Mixing – Cooling – Mixing)</div>
+            <div class="slider-row">
+              <div class="sl-head"><span>CO₂ Hút máy nén (Suction)</span><b id="valCo2Suction">-18 °C</b></div>
+              <input type="range" id="slCo2Suction" min="-20" max="0" step="1" value="-18" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>SSHE 1 (A03) Bay hơi CO₂</span><b id="valSshe1Temp">-14 °C</b></div>
+              <input type="range" id="slSshe1Temp" min="-20" max="5" step="1" value="-14" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>SSHE 1 Tốc độ dao cạo</span><b id="valSshe1Rpm">720 rpm</b></div>
+              <input type="range" id="slSshe1Rpm" min="150" max="1200" step="20" value="720" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>PRM 1 (A04) Tốc độ nhào</span><b id="valPrm1Rpm">620 rpm</b></div>
+              <input type="range" id="slPrm1Rpm" min="150" max="1150" step="20" value="620" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>SSHE 2 (A05) Bay hơi CO₂</span><b id="valSshe2Temp">-16 °C</b></div>
+              <input type="range" id="slSshe2Temp" min="-20" max="5" step="1" value="-16" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>SSHE 2 Tốc độ dao cạo</span><b id="valSshe2Rpm">720 rpm</b></div>
+              <input type="range" id="slSshe2Rpm" min="150" max="1200" step="20" value="720" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>PRM 2 (A06) Tốc độ nhào</span><b id="valPrm2Rpm">780 rpm</b></div>
+              <input type="range" id="slPrm2Rpm" min="150" max="1150" step="20" value="780" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>Nước ấm trục Rotor (A01)</span><b id="valRotorWater">44 °C</b></div>
+              <input type="range" id="slRotorWater" min="25" max="70" step="1" value="44" />
+            </div>
+          </div>
+
+          <!-- Homogenizing Valve 2-Stage & Resting Tube Jacket -->
+          <div class="ctrl-group">
+            <div class="ctrl-title">3. Van Đồng hóa 2 cấp (A07) & Áo Ống nghỉ (A08)</div>
+            <div class="slider-row">
+              <div class="sl-head"><span>Van Đồng hóa No.2 (Đặt trước)</span><b id="valHomogV2">4 bar</b></div>
+              <input type="range" id="slHomogV2" min="0" max="30" step="1" value="4" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>Van Đồng hóa No.1 (Tinh chỉnh)</span><b id="valHomogV1">4 bar</b></div>
+              <input type="range" id="slHomogV1" min="0" max="20" step="1" value="4" />
+            </div>
+            <div class="slider-row">
+              <div class="sl-head"><span>Áo nước Resting Tube (3 kW)</span><b id="valRtWater">25 °C</b></div>
+              <input type="range" id="slRtWater" min="10" max="40" step="1" value="25" />
+            </div>
+            <div id="cipExtraControls" class="cip-extra hidden">
+              <label class="switch-chip full">
+                <input type="checkbox" id="chkCipCont" />
+                <span>Thử chạy Rotor liên tục khi CIP (Kiểm tra cảnh báo)</span>
+              </label>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: EQUIPMENT INSPECTOR -->
+        <div id="ptab-inspector" class="ptab-content">
+          <div id="inspectorBody" class="inspector-body">
+            <div class="insp-badge" id="inspTag">G1.2050.A03</div>
+            <h3 id="inspName">Ống làm lạnh bề mặt cạo SSHE 1</h3>
+            <p class="insp-pos" id="inspPos">Xi-lanh số 1 từ phải sang trái trên bàn Nexus 622</p>
+            <ul id="inspSpecs" class="insp-list"></ul>
+          </div>
+          <div class="quick-select">
+            <div class="ctrl-title">Chọn nhanh cụm thiết bị</div>
+            <div id="quickEqButtons" class="quick-eq-grid"></div>
+          </div>
+        </div>
+
+        <!-- TAB 3: RECIPE SOP TIPS -->
+        <div id="ptab-guide" class="ptab-content">
+          <div class="recipe-guide-card">
+            <span class="tag-pill cyan" id="rgBadge">Ống màu trắng</span>
+            <h3 id="rgTitle">Tub Margarine (Bơ hộp mềm)</h3>
+            <p id="rgDesc"></p>
+            <div class="rg-targets">
+              <div><span>Nhiệt ra mục tiêu:</span><b id="rgTemp">8 – 12 °C</b></div>
+              <div><span>SFC mục tiêu:</span><b id="rgSfc">18 – 28 %</b></div>
+              <div><span>Cấu trúc đích:</span><b id="rgTex">Mịn mượt</b></div>
+            </div>
+            <h4>Hướng dẫn vận hành tối ưu:</h4>
+            <ul id="rgTips" class="insp-list"></ul>
+          </div>
+        </div>
+      </aside>
+    </main>
+  </div>
+
+  <!-- FULL SOP & CORE TECHNOLOGY MODAL -->
+  <div id="sopModal" class="modal-backdrop hidden">
+    <div class="modal-window">
+      <div class="modal-header">
+        <div>
+          <h2>Tài liệu Công nghệ Cốt lõi & Quy trình Vận hành Chuẩn (SOP)</h2>
+          <p>Trích xuất trực tiếp từ bộ hồ sơ kỹ thuật SPX FLOW Dự án 5853-DK (Nexus 622 • HPP P-3-10/35 • CO₂ 12kW • Homog. Arr • Resting Tube 8.5L)</p>
+        </div>
+        <button id="btnCloseSop" class="mini-btn">✕ Đóng</button>
+      </div>
+      <div class="modal-tabs" id="sopTabs"></div>
+      <div class="modal-body" id="sopBody"></div>
+    </div>
+  </div>
+
+  <script type="module" src="./js/app.js"></script>
+</body>
+</html>
